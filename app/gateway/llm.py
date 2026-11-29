@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI
 from langchain_openai.chat_models.base import OpenAIRefusalError
 
 from app.core.config import get_settings
-from app.gateway import reranker
+from app.gateway import ledger, reranker
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +119,8 @@ def get_chat_model(
         temperature=temperature,
         model_kwargs={"response_format": {"type": "json_object"}} if json_mode else {},
         extra_body=extra_body,
+        # LLM 호출 기록(ledger)이 자체 서빙 호출을 가르는 표시. 요청에는 실리지 않는다
+        metadata={ledger.SELF_HOSTED_KEY: self_hosted},
     )
 
 
