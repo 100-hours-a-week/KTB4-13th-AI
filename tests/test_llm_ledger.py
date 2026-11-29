@@ -7,14 +7,15 @@ import asyncio
 import contextlib
 import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 import openai
 import pytest
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 from app.core import request_log
 from app.gateway import ledger
@@ -23,7 +24,7 @@ MARKERS = ("표식가나다 사용자 원문", "MARKER-7f3a", "secret_answer_9b2
 
 
 class _FakeModel(BaseChatModel):
-    """fail 을 주면 그 예외를 던지고, delay 초만큼 기다렸다 답한다."""
+    """fail 을 주면 그 예외를 던지고, delay 초만큼 기다렸다 답한다. 흘려 받으면 조각마다 기다린다."""
 
     answer: str = '{"ok": true}'
     fail: Any = None
@@ -62,6 +63,23 @@ class _FakeModel(BaseChatModel):
                 "model_name": "openai/gpt-4o-mini-2024-07-18",
                 "id": "gen-1764-abc",
                 "token_usage": {"prompt_tokens": 1520, "cost": 0.0000534},
+            },
+        )
+
+    async def _astream(
+        self, messages: list[BaseMessage], **kwargs: Any
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        for start in range(0, len(self.answer), 8):
+            await asyncio.sleep(self.delay)
+            piece = self.answer[start : start + 8]
+            yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
+            if self.fail is not None:
+                raise self.fail
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content="", id="gen-1764-stream"),
+            generation_info={
+                "finish_reason": "stop",
+                "model_name": "openai/gpt-4o-mini",
             },
         )
 
@@ -173,6 +191,44 @@ def test_밖에서_끊긴_호출도_한_줄_남긴다(caplog) -> None:
     assert line["bookjeok.llm.outcome"] == "cancelled"
     assert line["error.type"] == "CancelledError"
     assert 40 <= line["bookjeok.duration_ms"] < 5000
+
+
+def test_흘려_받으면_첫_조각까지의_시간과_공급자_id를_남긴다(caplog) -> None:
+    async def stream() -> None:
+        with ledger.recording("routers.chat._stream_cards", stream=True):
+            async for _ in _model().astream("a"):
+                pass
+
+    asyncio.run(stream())
+
+    [line] = _lines(caplog)
+    assert line["bookjeok.llm.stream"] is True
+    assert 0 <= line["bookjeok.first_byte_ms"] <= line["bookjeok.duration_ms"]
+    assert line["gen_ai.response.id"] == "gen-1764-stream"
+
+
+def test_흘려_받다_게이트웨이가_건_시간_제한에_걸리면_취소가_아니라_시간_초과다(
+    caplog,
+) -> None:
+    # stream_json 은 recording 안에서 시간을 걸고, 넘으면 원래 예외를 cause 로 달아 바꿔 던진다
+    class _GatewayTimeout(Exception):
+        pass
+
+    async def cut() -> None:
+        with ledger.recording("routers.chat._stream_cards", stream=True):
+            try:
+                async with asyncio.timeout(0.05):
+                    async for _ in _model(delay=1).astream("a"):
+                        pass
+            except TimeoutError as e:
+                raise _GatewayTimeout from e
+
+    with pytest.raises(_GatewayTimeout):
+        asyncio.run(cut())
+
+    [line] = _lines(caplog)
+    assert line["bookjeok.llm.outcome"] == "timeout"
+    assert line["error.type"] == "_GatewayTimeout"
 
 
 def test_자체_서빙_모델은_그렇다고_남긴다(caplog) -> None:

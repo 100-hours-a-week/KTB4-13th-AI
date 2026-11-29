@@ -6,7 +6,7 @@
 게이트웨이(app/gateway/llm.py)가 체인을 부르는 동안 recording() 안에서 부른다. 그 안에서 시작한 채팅 모델 실행마다
 한 줄이다. 재시도를 끄고 있어서(max_retries=0) 한 줄이 HTTP 호출 하나와 맞는다.
 
-LangChain 콜백으로 모델 실행의 시작·끝·오류를 받는다. 다만 밖에서 취소된 호출(시간 제한, 연결 끊김)은
+LangChain 콜백으로 모델 실행의 시작·첫 조각·끝·오류를 받는다. 다만 밖에서 취소된 호출(시간 제한, 연결 끊김)은
 LangChain 이 끝을 알려 주지 않는다. 그래서 줄은 recording() 을 빠져나올 때 쓰고, 끝 소식이 없는 실행은 그때
 본 예외로 결과를 정한다.
 """
@@ -41,6 +41,7 @@ class _Run:
     started: float
     request_model: str | None
     self_hosted: bool
+    first_chunk: float | None = None
     ended: float | None = None
     error: BaseException | None = None
     message: Any = None
@@ -52,8 +53,9 @@ class _Collector(BaseCallbackHandler):
     # 콜백을 스레드로 넘기지 않고 그 자리에서 부른다. 시각을 정확히 재고 순서가 뒤바뀌지 않게 한다
     run_inline = True
 
-    def __init__(self, feature: str) -> None:
+    def __init__(self, feature: str, stream: bool) -> None:
         self.feature = feature
+        self.stream = stream
         self.runs: dict[UUID, _Run] = {}
 
     def on_chat_model_start(
@@ -73,6 +75,11 @@ class _Collector(BaseCallbackHandler):
             request_model=params.get("model") or metadata.get("ls_model_name"),
             self_hosted=bool(metadata.get(SELF_HOSTED_KEY)),
         )
+
+    def on_llm_new_token(self, token: str, *, run_id: UUID, **kwargs: Any) -> None:
+        run = self.runs.get(run_id)
+        if run is not None and run.first_chunk is None:
+            run.first_chunk = time.monotonic()
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
         run = self.runs.get(run_id)
@@ -117,9 +124,15 @@ class _Collector(BaseCallbackHandler):
             "gen_ai.request.model": run.request_model,
             "bookjeok.llm.feature": self.feature,
             "bookjeok.llm.self_hosted": run.self_hosted,
+            "bookjeok.llm.stream": self.stream,
             "bookjeok.llm.outcome": outcome,
             "error.type": type(error).__name__ if error is not None else None,
             "bookjeok.duration_ms": round((ended - run.started) * 1000, 1),
+            "bookjeok.first_byte_ms": (
+                round((run.first_chunk - run.started) * 1000, 1)
+                if run.first_chunk is not None
+                else None
+            ),
         }
         values.update(_response_fields(run.message))
         return values
@@ -133,7 +146,11 @@ def _result(run: _Run, seen: BaseException | None) -> tuple[str, BaseException |
     if error is None:
         # 끝 소식도 예외도 없이 멈췄다
         return "cancelled", None
-    return _outcome(error), error
+    outcome = _outcome(error)
+    if outcome == "cancelled" and seen is not None and _outcome(seen) == "timeout":
+        # 흘려 받다 게이트웨이가 건 시간 제한(stream_json)에 걸리면 모델 실행 안에서는 취소로 보인다
+        return "timeout", seen
+    return outcome, error
 
 
 def _outcome(error: BaseException) -> str:
@@ -161,9 +178,14 @@ def _response_fields(message: Any) -> dict[str, object]:
     usage = getattr(message, "usage_metadata", None) or {}
     token_usage = metadata.get("token_usage")
     finish = metadata.get("finish_reason")
+    response_id = metadata.get("id")
+    message_id = getattr(message, "id", None)
+    if response_id is None and message_id and not message_id.startswith("lc_"):
+        # 흘려 받은 답은 공급자가 준 id 가 메시지 id 로 온다. lc_ 로 시작하면 LangChain 이 붙인 것이다
+        response_id = message_id
     return {
         "gen_ai.response.model": metadata.get("model_name"),
-        "gen_ai.response.id": metadata.get("id"),
+        "gen_ai.response.id": response_id,
         "gen_ai.response.finish_reasons": [finish] if finish else None,
         "gen_ai.usage.input_tokens": usage.get("input_tokens"),
         "gen_ai.usage.output_tokens": usage.get("output_tokens"),
@@ -186,9 +208,12 @@ register_configure_hook(_current, inheritable=True)
 
 
 @contextlib.contextmanager
-def recording(feature: str) -> Iterator[None]:
-    """이 안에서 시작한 채팅 모델 실행마다 원장 한 줄을 남긴다. feature 는 게이트웨이를 부른 함수 이름이다."""
-    collector = _Collector(feature)
+def recording(feature: str, *, stream: bool = False) -> Iterator[None]:
+    """이 안에서 시작한 채팅 모델 실행마다 원장 한 줄을 남긴다.
+
+    feature 는 게이트웨이를 부른 함수 이름, stream 은 흘려 받는 호출(stream_json)인지다.
+    """
+    collector = _Collector(feature, stream)
     token = _current.set(collector)
     seen: BaseException | None = None
     try:
