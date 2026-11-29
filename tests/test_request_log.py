@@ -66,14 +66,36 @@ def test_JsonFormatter는_현재_request_id를_같이_싣는다() -> None:
     assert payload["request_id"] == "req-xyz"
 
 
+def _record(msg: str = "처리 완료", **attrs: object) -> logging.LogRecord:
+    record = logging.LogRecord(
+        name="app.gateway.llm",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg=msg,
+        args=(),
+        exc_info=None,
+    )
+    record.__dict__.update(attrs)
+    return record
+
+
+def test_모든_줄에_서비스_이름과_배포_커밋을_싣는다() -> None:
+    payload = json.loads(request_log._JsonFormatter("a1b2c3d").format(_record()))
+
+    assert payload["service.name"] == "bookjeok-ai"
+    assert payload["service.version"] == "a1b2c3d"
+
+
 def test_configure는_루트_로거_레벨을_LOG_LEVEL로_맞춘다() -> None:
     root = logging.getLogger()
     original_level, original_handlers = root.level, root.handlers
     try:
-        request_log.configure("WARNING")
+        request_log.configure("WARNING", "a1b2c3d")
         assert root.level == logging.WARNING
         assert len(root.handlers) == 1
         assert isinstance(root.handlers[0].formatter, request_log._JsonFormatter)
+        assert root.handlers[0].formatter.version == "a1b2c3d"
     finally:
         root.setLevel(original_level)
         root.handlers = original_handlers

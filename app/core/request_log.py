@@ -54,8 +54,19 @@ def current_request_id() -> str | None:
     return _request_id.get()
 
 
+# 모든 줄에 싣는 서비스 이름(#755). 같은 로그 그룹에 다른 서비스 줄이 섞여도 이 서버 줄만 고를 수 있게 한다.
+SERVICE_NAME = "bookjeok-ai"
+
+
 class _JsonFormatter(logging.Formatter):
-    """로그 한 줄을 JSON 객체로 낸다."""
+    """로그 한 줄을 JSON 객체로 낸다.
+
+    version 은 배포된 커밋(RELEASE_SHA)이다. 모든 줄에 실어서, 배포 전후를 시각이 아니라 이 값으로 가른다(#755).
+    """
+
+    def __init__(self, version: str = "dev") -> None:
+        super().__init__()
+        self.version = version
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
@@ -64,6 +75,8 @@ class _JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "request_id": current_request_id(),
+            "service.name": SERVICE_NAME,
+            "service.version": self.version,
         }
         if record.exc_info:
             payload["exc_info"] = self.formatException(record.exc_info)
@@ -90,14 +103,14 @@ def drop_query_string(record: logging.LogRecord) -> bool:
     return True
 
 
-def configure(level: str) -> None:
-    """서버가 뜰 때 한 번 부른다.
+def configure(level: str, version: str = "dev") -> None:
+    """서버가 뜰 때 한 번 부른다. version 은 배포된 커밋(RELEASE_SHA)이다.
 
     전에는 아무것도 안 불러서 LOG_LEVEL 설정값이 그냥 무시되고(파이썬 로깅 기본
     레벨은 WARNING이라) INFO 로그가 하나도 안 나갔다.
     """
     handler = logging.StreamHandler()
-    handler.setFormatter(_JsonFormatter())
+    handler.setFormatter(_JsonFormatter(version))
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
