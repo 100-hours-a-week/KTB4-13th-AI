@@ -105,7 +105,8 @@ def sheet(
 
 
 def _clean(text: str | None) -> str:
-    return " ".join((text or "").split())
+    """한 줄로 붙이고 꺾쇠를 막는다. <How to> 같은 책 이름을 옵시디언이 닫히지 않은 태그로 읽으면 그 뒤가 다 깨진다."""
+    return " ".join((text or "").split()).replace("<", "\\<")
 
 
 def read_marks(text: str) -> dict[str, int]:

@@ -23,6 +23,16 @@ def test_시트에는_점수도_묶음도_없고_체크한_점수를_읽는다()
         regrade.read_marks(twice)
 
 
+def test_책_글의_꺾쇠는_옵시디언이_HTML_태그로_읽지_않게_막는다() -> None:
+    # B 시트 b031: 소개글의 <How to> 를 닫히지 않은 태그로 읽어 그 뒤 시트가 통째로 깨졌다
+    book = {**BOOK, "title": "<How to>", "intro": "책 <How to>는 이렇다. 3 < 5"}
+    picked = [{"case": "d-1", "isbn": "a", "pool": "처음"}]
+    text, _ = regrade.sheet(picked, {"d-1": "별 이야기"}, {"a": book})
+    assert "**\\<How to>**" in text
+    assert "책 \\<How to>는 이렇다. 3 \\< 5" in text
+    assert "- [ ] 2 맞음" in text
+
+
 def test_가중_카파() -> None:
     assert regrade.weighted_kappa([0, 1, 2], [0, 1, 2]) == 1.0
     # 점수가 서로 독립이면 0 이다
