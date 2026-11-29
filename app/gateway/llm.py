@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import sys
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any, Literal
 
@@ -280,6 +281,34 @@ async def stream_json(
 
 @contextlib.contextmanager
 def _llm_call() -> Iterator[None]:
+    """체인을 부르는 동안 그 안에서 부른 모델마다 호출 기록 한 줄을 남기고(#755), provider 예외를 바꾼다."""
+    feature, stream = _caller()
+    with ledger.recording(feature, stream=stream), _provider_errors():
+        yield
+
+
+_SKIPPED = {__name__, "contextlib"}
+
+
+def _caller() -> tuple[str, bool]:
+    """게이트웨이를 부른 함수 이름(app. 을 뗀 모듈.함수)과, 그 길에 stream_json 이 있었는지.
+
+    호출부마다 이름을 넘기게 하지 않으려고 부른 쪽 프레임을 거슬러 읽는다. 이 모듈·contextlib·asyncio(wait_for 등)는
+    건너뛴다.
+    """
+    frame = sys._getframe(1)
+    stream = False
+    while frame is not None:
+        module = frame.f_globals.get("__name__", "")
+        if module not in _SKIPPED and module.split(".")[0] != "asyncio":
+            return f"{module.removeprefix('app.')}.{frame.f_code.co_name}", stream
+        stream = stream or frame.f_code.co_name == "stream_json"
+        frame = frame.f_back
+    return "unknown", stream
+
+
+@contextlib.contextmanager
+def _provider_errors() -> Iterator[None]:
     """provider 예외를 LLMUnavailableError 로 바꾸고, 결과를 ⑧ /health 가 읽는 _llm_ok 에 남긴다."""
     global _llm_ok
     try:
