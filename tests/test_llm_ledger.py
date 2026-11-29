@@ -161,6 +161,20 @@ def test_공급자가_실패하면_결과와_예외_종류를_남긴다(
     assert "gen_ai.usage.input_tokens" not in line
 
 
+def test_밖에서_끊긴_호출도_한_줄_남긴다(caplog) -> None:
+    # 기능이 건 시간 제한(asyncio.wait_for)에 걸리면 LangChain 은 끝을 알려 주지 않는다
+    async def cut() -> None:
+        await asyncio.wait_for(_call(_model(delay=5)), timeout=0.05)
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(cut())
+
+    [line] = _lines(caplog)
+    assert line["bookjeok.llm.outcome"] == "cancelled"
+    assert line["error.type"] == "CancelledError"
+    assert 40 <= line["bookjeok.duration_ms"] < 5000
+
+
 def test_자체_서빙_모델은_그렇다고_남긴다(caplog) -> None:
     asyncio.run(_call(_model(self_hosted=True)))
 

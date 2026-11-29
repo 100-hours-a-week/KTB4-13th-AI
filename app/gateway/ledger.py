@@ -3,10 +3,12 @@
 줄에는 어느 기능이 어느 모델을 불렀는지, 토큰·비용·걸린 시간, 어떻게 끝났는지만 싣는다. 프롬프트와 답, 예외
 메시지는 싣지 않는다(칸은 request_log.FIELDS 의 이름과 꼴만 나간다).
 
-게이트웨이(app/gateway/llm.py)가 체인을 부르는 동안 recording() 안에서 부른다. 그 안에서 끝난 채팅 모델 실행마다
+게이트웨이(app/gateway/llm.py)가 체인을 부르는 동안 recording() 안에서 부른다. 그 안에서 시작한 채팅 모델 실행마다
 한 줄이다. 재시도를 끄고 있어서(max_retries=0) 한 줄이 HTTP 호출 하나와 맞는다.
 
-LangChain 콜백으로 모델 실행의 시작·끝·오류를 받아, recording() 을 빠져나올 때 쓴다.
+LangChain 콜백으로 모델 실행의 시작·끝·오류를 받는다. 다만 밖에서 취소된 호출(시간 제한, 연결 끊김)은
+LangChain 이 끝을 알려 주지 않는다. 그래서 줄은 recording() 을 빠져나올 때 쓰고, 끝 소식이 없는 실행은 그때
+본 예외로 결과를 정한다.
 """
 
 import contextlib
@@ -89,18 +91,21 @@ class _Collector(BaseCallbackHandler):
             run.ended = time.monotonic()
             run.error = error
 
-    def flush(self) -> None:
-        """끝난 실행마다 한 줄씩 쓴다."""
+    def flush(self, seen: BaseException | None) -> None:
+        """모은 실행마다 한 줄씩 쓴다. seen 은 recording() 을 빠져나오며 본 예외다."""
+        now = time.monotonic()
         for run in self.runs.values():
-            if run.ended is None:
-                continue
-            logger.info("LLM 호출", extra=request_log.fields(self._fields(run)))
+            logger.info(
+                "LLM 호출",
+                extra=request_log.fields(self._fields(run, seen, now)),
+            )
         self.runs.clear()
 
-    def _fields(self, run: _Run) -> dict[str, object]:
-        error = run.error
-        outcome = "ok" if error is None else _outcome(error)
-        ended = run.ended or run.started
+    def _fields(
+        self, run: _Run, seen: BaseException | None, now: float
+    ) -> dict[str, object]:
+        outcome, error = _result(run, seen)
+        ended = run.ended if run.ended is not None else now
         values: dict[str, object] = {
             "event.name": EVENT_NAME,
             "gen_ai.operation.name": "chat",
@@ -118,6 +123,17 @@ class _Collector(BaseCallbackHandler):
         }
         values.update(_response_fields(run.message))
         return values
+
+
+def _result(run: _Run, seen: BaseException | None) -> tuple[str, BaseException | None]:
+    """한 실행이 어떻게 끝났는지(ok·error·timeout·cancelled)와 그 예외."""
+    if run.ended is not None and run.error is None:
+        return "ok", None
+    error = run.error if run.error is not None else seen
+    if error is None:
+        # 끝 소식도 예외도 없이 멈췄다
+        return "cancelled", None
+    return _outcome(error), error
 
 
 def _outcome(error: BaseException) -> str:
@@ -171,15 +187,19 @@ register_configure_hook(_current, inheritable=True)
 
 @contextlib.contextmanager
 def recording(feature: str) -> Iterator[None]:
-    """이 안에서 끝난 채팅 모델 실행마다 원장 한 줄을 남긴다. feature 는 게이트웨이를 부른 함수 이름이다."""
+    """이 안에서 시작한 채팅 모델 실행마다 원장 한 줄을 남긴다. feature 는 게이트웨이를 부른 함수 이름이다."""
     collector = _Collector(feature)
     token = _current.set(collector)
+    seen: BaseException | None = None
     try:
         yield
+    except BaseException as e:
+        seen = e
+        raise
     finally:
         _current.reset(token)
         try:
-            collector.flush()
+            collector.flush(seen)
         except Exception as e:  # noqa: BLE001 - 기록이 실패해도 호출 결과는 돌려준다
             # 예외 메시지에 값이 실릴 수 있어 종류만 남긴다
             logger.warning("LLM 호출 기록 실패(%s)", type(e).__name__)
