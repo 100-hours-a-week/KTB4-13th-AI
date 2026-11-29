@@ -59,6 +59,12 @@ async def _streams(count: int) -> None:
         )
 
 
+async def _all(extraction, cases: list, target) -> None:
+    if cases:
+        await extraction.run(cases, target, 1)
+    await _streams(STREAMS)
+
+
 def _summary(records: list[logging.LogRecord]) -> dict:
     from app.core import request_log
 
@@ -130,12 +136,15 @@ def _summary(records: list[logging.LogRecord]) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="LLM 호출 수와 원장 줄 수 대조(#755)")
     parser.add_argument("--yes", action="store_true", help="실제로 LLM 을 부른다")
+    parser.add_argument(
+        "--streams-only", action="store_true", help="흘려 받는 호출만 부른다"
+    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)
 
     from evals.extraction import run as extraction
 
-    cases = extraction.load_cases()
+    cases = [] if args.streams_only else extraction.load_cases()
     print(
         f"취향 뽑기 {len(cases)}번 + 흘려 받기 {STREAMS}번 = LLM 호출 {len(cases) + STREAMS}번. "
         f"{extraction._model_line()}"
@@ -149,8 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     root = logging.getLogger()
     root.addHandler(keep)
     root.setLevel(logging.INFO)
-    asyncio.run(extraction.run(cases, target, 1))
-    asyncio.run(_streams(STREAMS))
+    # 한 이벤트 루프에서 다 부른다. 루프를 둘로 나누면 앞 루프가 닫은 HTTP 연결을 뒤에서 다시 쓰다 실패한다
+    asyncio.run(_all(extraction, cases, target))
     root.removeHandler(keep)
 
     summary = _summary(keep.records)
