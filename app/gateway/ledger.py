@@ -42,6 +42,7 @@ class _Run:
     request_model: str | None
     self_hosted: bool
     first_chunk: float | None = None
+    finish: str | None = None
     ended: float | None = None
     error: BaseException | None = None
     message: Any = None
@@ -76,10 +77,18 @@ class _Collector(BaseCallbackHandler):
             self_hosted=bool(metadata.get(SELF_HOSTED_KEY)),
         )
 
-    def on_llm_new_token(self, token: str, *, run_id: UUID, **kwargs: Any) -> None:
+    def on_llm_new_token(
+        self, token: str, *, run_id: UUID, chunk: Any = None, **kwargs: Any
+    ) -> None:
         run = self.runs.get(run_id)
-        if run is not None and run.first_chunk is None:
+        if run is None:
+            return
+        if run.first_chunk is None:
             run.first_chunk = time.monotonic()
+        finish = (getattr(chunk, "generation_info", None) or {}).get("finish_reason")
+        if finish and run.finish is None:
+            # 공급자가 끝난 이유를 조각 여럿에 실으면 LangChain 이 합치며 글자를 이어 붙인다(stopstop). 처음 것을 쓴다
+            run.finish = finish
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
         run = self.runs.get(run_id)
@@ -134,7 +143,7 @@ class _Collector(BaseCallbackHandler):
                 else None
             ),
         }
-        values.update(_response_fields(run.message))
+        values.update(_response_fields(run.message, run.finish))
         return values
 
 
@@ -167,7 +176,7 @@ def _outcome(error: BaseException) -> str:
     return "error"
 
 
-def _response_fields(message: Any) -> dict[str, object]:
+def _response_fields(message: Any, finish: str | None = None) -> dict[str, object]:
     """모델이 돌려준 메시지에서 모델·토큰·비용을 꺼낸다. 글(content)은 보지 않는다.
 
     LangChain 이 공급자 응답의 model·id·usage 를 메시지의 response_metadata 에 합쳐 둔다.
@@ -177,7 +186,9 @@ def _response_fields(message: Any) -> dict[str, object]:
     metadata = getattr(message, "response_metadata", None) or {}
     usage = getattr(message, "usage_metadata", None) or {}
     token_usage = metadata.get("token_usage")
-    finish = metadata.get("finish_reason")
+    if not usage and isinstance(token_usage, dict):
+        usage = _from_token_usage(token_usage)
+    finish = finish or metadata.get("finish_reason")
     response_id = metadata.get("id")
     message_id = getattr(message, "id", None)
     if response_id is None and message_id and not message_id.startswith("lc_"):
@@ -199,6 +210,22 @@ def _response_fields(message: Any) -> dict[str, object]:
         "bookjeok.llm.cost": (
             token_usage.get("cost") if isinstance(token_usage, dict) else None
         ),
+    }
+
+
+def _from_token_usage(token_usage: dict) -> dict:
+    """공급자가 준 사용량(OpenAI 꼴)을 LangChain 의 usage_metadata 꼴로 옮긴다.
+
+    흘려 받을 때 LangChain 은 기본 OpenAI 주소가 아니면 사용량을 읽지 않는다(stream_usage 가 꺼짐). OpenRouter 는
+    그래도 마지막 조각에 사용량을 실어 보내서, 그 값을 그대로 읽는다.
+    """
+    prompt = token_usage.get("prompt_tokens_details") or {}
+    completion = token_usage.get("completion_tokens_details") or {}
+    return {
+        "input_tokens": token_usage.get("prompt_tokens"),
+        "output_tokens": token_usage.get("completion_tokens"),
+        "input_token_details": {"cache_read": prompt.get("cached_tokens")},
+        "output_token_details": {"reasoning": completion.get("reasoning_tokens")},
     }
 
 

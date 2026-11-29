@@ -75,11 +75,23 @@ class _FakeModel(BaseChatModel):
             yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
             if self.fail is not None:
                 raise self.fail
+        # OpenRouter 처럼 끝난 이유를 두 조각에 싣고, 사용량은 마지막 조각에 OpenAI 꼴로 싣는다
+        for _ in range(2):
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=""),
+                generation_info={"finish_reason": "stop"},
+            )
         yield ChatGenerationChunk(
-            message=AIMessageChunk(content="", id="gen-1764-stream"),
+            message=AIMessageChunk(content=""),
             generation_info={
-                "finish_reason": "stop",
                 "model_name": "openai/gpt-4o-mini",
+                "id": "gen-1764-stream",
+                "token_usage": {
+                    "prompt_tokens": 210,
+                    "completion_tokens": 30,
+                    "prompt_tokens_details": {"cached_tokens": 128},
+                    "cost": 0.0000291,
+                },
             },
         )
 
@@ -205,6 +217,24 @@ def test_흘려_받으면_첫_조각까지의_시간과_공급자_id를_남긴�
     assert line["bookjeok.llm.stream"] is True
     assert 0 <= line["bookjeok.first_byte_ms"] <= line["bookjeok.duration_ms"]
     assert line["gen_ai.response.id"] == "gen-1764-stream"
+
+
+def test_흘려_받으면_공급자가_마지막_조각에_실은_사용량과_처음_끝난_이유를_쓴다(
+    caplog,
+) -> None:
+    async def stream() -> None:
+        with ledger.recording("routers.chat._stream_cards", stream=True):
+            async for _ in _model().astream("a"):
+                pass
+
+    asyncio.run(stream())
+
+    [line] = _lines(caplog)
+    assert line["gen_ai.usage.input_tokens"] == 210
+    assert line["gen_ai.usage.output_tokens"] == 30
+    assert line["gen_ai.usage.cache_read.input_tokens"] == 128
+    assert line["bookjeok.llm.cost"] == 0.0000291
+    assert line["gen_ai.response.finish_reasons"] == ["stop"]
 
 
 def test_흘려_받다_게이트웨이가_건_시간_제한에_걸리면_취소가_아니라_시간_초과다(
