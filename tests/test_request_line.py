@@ -1,6 +1,7 @@
 """요청마다 한 줄 — 경로 틀·상태·첫 바이트·전체 시간·축소 응답(#755)."""
 
 import asyncio
+import io
 import json
 import logging
 
@@ -79,11 +80,34 @@ def test_주소_대신_경로_틀과_상태_시간을_한_줄로_남긴다(caplo
     assert "user_id" not in text
 
 
+def test_본문을_다_보낸_뒤에_써도_그_요청의_id_가_실린다() -> None:
+    # 미들웨어가 요청 id 를 되돌린 뒤에 쓰므로 다시 건다. 줄은 쓰는 그 자리에서 만들어진다
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(request_log._JsonFormatter())
+    logger = logging.getLogger("app.request")
+    logger.addHandler(handler)
+    try:
+        res = CLIENT.get("/stream")
+    finally:
+        logger.removeHandler(handler)
+
+    [line] = [json.loads(text) for text in stream.getvalue().splitlines()]
+    assert line["request_id"] == res.headers["X-Request-Id"]
+
+
 def test_축소_응답이면_그_값을_남긴다(caplog) -> None:
     CLIENT.get("/degraded")
 
     [line] = _lines(caplog)
     assert line["bookjeok.degraded"] == "keyword-only"
+
+
+def test_흘려_보내는_응답은_본문을_다_보낸_뒤에_쓴다(caplog) -> None:
+    assert CLIENT.get("/stream").text == "가나다"
+
+    [line] = _lines(caplog)
+    assert line["bookjeok.duration_ms"] - line["bookjeok.first_byte_ms"] >= 50
 
 
 def test_맞는_경로가_없으면_경로_칸을_비운다(caplog) -> None:

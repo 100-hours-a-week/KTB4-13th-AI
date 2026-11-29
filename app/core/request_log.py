@@ -19,7 +19,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -162,10 +162,11 @@ QUIET_ROUTES = frozenset({"/health"})
 
 
 def track(request: Any, response: Any, started: float, request_id: str) -> None:
-    """요청 한 줄(경로 틀·상태·걸린 시간·축소 응답)을 남긴다(#755).
+    """응답을 다 보낸 뒤 요청 한 줄(경로 틀·상태·첫 바이트·전체 시간·축소 응답)을 남긴다(#755).
 
-    미들웨어가 call_next 뒤에 부른다. 주소는 남기지 않고 경로 틀(/books/{isbn})만 남긴다. 맞는 경로가 없으면
-    (404 등) 경로 칸을 비운다.
+    미들웨어가 call_next 뒤에 부른다. 그때가 첫 바이트(헤더)가 나갈 수 있는 때고, 흘려 보내는 응답(챗봇)은 본문을
+    다 보내야 끝이라 본문을 감싸 끝에서 쓴다. 주소는 남기지 않고 경로 틀(/books/{isbn})만 남긴다. 맞는 경로가
+    없으면(404 등) 경로 칸을 비운다.
     """
     route = getattr(request.scope.get("route"), "path", None)
     if route in QUIET_ROUTES:
@@ -183,14 +184,31 @@ def track(request: Any, response: Any, started: float, request_id: str) -> None:
     def write(error: BaseException | None) -> None:
         values["bookjeok.duration_ms"] = round((time.monotonic() - started) * 1000, 1)
         values["error.type"] = type(error).__name__ if error is not None else None
-        # 미들웨어가 요청 id 를 이미 되돌린 뒤라 다시 건다
+        # 본문을 보내는 때는 미들웨어가 요청 id 를 이미 되돌린 뒤라 다시 건다
         token = set_request_id(request_id)
         try:
             _request_logger.info("요청", extra=fields(values))
         finally:
             reset_request_id(token)
 
-    write(None)
+    body = getattr(response, "body_iterator", None)
+    if body is None:
+        write(None)
+        return
+
+    async def wrapped() -> AsyncIterator[Any]:
+        error: BaseException | None = None
+        try:
+            async for chunk in body:
+                yield chunk
+        except BaseException as e:
+            # 받는 쪽이 끊으면 여기로 온다
+            error = e
+            raise
+        finally:
+            write(error)
+
+    response.body_iterator = wrapped()
 
 
 class _JsonFormatter(logging.Formatter):
