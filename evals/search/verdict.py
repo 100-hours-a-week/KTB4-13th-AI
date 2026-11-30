@@ -22,6 +22,8 @@
 하나라도 탈락이면 탈락이다. 탈락이 없고 Judged 평균이 어느 쪽이든 0.9 미만이면 "라벨 보충 뒤 판정"이다. 그 뒤
 서술형이나 표기 변형이 좋아졌으면 "좋아짐", 아니면 "판단 불가"다("같다"가 아니다). 재지 못한 사례(200 이 아니거나
 줄여 답함)가 있으면 짝이 빠진 채 판정하지 않고 "다시 재기"로 적는다.
+
+서술형과 Judged 는 지금 판정에 쓰지 않고 숫자만 낸다(`DESCRIPTIVE_JUDGED`). 세션 라벨이 사람 점수와 맞지 않았다(#751).
 """
 
 import argparse
@@ -43,6 +45,9 @@ SEED = 556
 # 탈락 문턱(#556 「판정 기준」 2)
 TITLE_LOSS = 2
 AUTHOR_MARGIN = 0.02
+# 서술형(과 그 라벨의 Judged)을 판정에 쓰는가. #751 에서 측정 전에 정한 대로, 세션 라벨과 사람 점수의 합친 가중 κ 가
+# 0.6 에 못 미쳐(0.357, 2026-11-30) 끈다. 라벨 기준을 고쳐 다시 맞춰 보고 0.6 을 넘으면 켠다
+DESCRIPTIVE_JUDGED = False
 
 FAIL = "탈락"
 PASS = "통과"
@@ -51,6 +56,7 @@ UNCLEAR = "판단 불가"
 NEEDS_LABELS = "라벨 보충 뒤 판정"
 REMEASURE = "다시 재기"
 NOT_JUDGED = "원리 확인용"
+NOT_USED = "판정에 안 씀(#751)"
 
 
 @dataclass(frozen=True)
@@ -196,8 +202,12 @@ def descriptive_lines(base: Run, new: Run, ids: Sequence[str]) -> list[Line]:
         gap = _bootstrap([b - a for a, b in zip(was, now, strict=True)])
         verdict = "-"
         if key == "ndcg":
-            verdict = BETTER if gap.low > 0 else UNCLEAR
-        note = ", 확실히 내려감(사람이 정한다)" if gap.high < 0 else ""
+            verdict = (
+                (BETTER if gap.low > 0 else UNCLEAR) if DESCRIPTIVE_JUDGED else NOT_USED
+            )
+        note = ""
+        if gap.high < 0:
+            note = ", 확실히 내려감" + ("(사람이 정한다)" if DESCRIPTIVE_JUDGED else "")
         lines.append(
             Line(
                 name,
@@ -227,7 +237,9 @@ def judged_line(base: Run, new: Run, ids: Sequence[str]) -> Line:
         was,
         now,
         f"문턱 {stats.JUDGED_MIN}",
-        PASS if stats.enough_labels(was, now) else NEEDS_LABELS,
+        (PASS if stats.enough_labels(was, now) else NEEDS_LABELS)
+        if DESCRIPTIVE_JUDGED
+        else NOT_USED,
     )
 
 
@@ -318,6 +330,15 @@ def confirm(
     ]
 
 
+def confirm_verdict(passed: bool, dropped: Sequence[str]) -> str:
+    """확인용 후보 하나의 판정. 서술형을 판정에 쓰지 않으면 숫자만 낸다."""
+    if dropped:
+        return REMEASURE
+    if not DESCRIPTIVE_JUDGED:
+        return NOT_USED
+    return BETTER if passed else UNCLEAR
+
+
 def _span(gap: stats.Interval) -> str:
     return f"[{gap.low:+.3f}, {gap.high:+.3f}]"
 
@@ -373,7 +394,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             news = [load(path, labels) for path in args.new]
             for name, gap, passed, dropped in confirm(base, news):
-                verdict = REMEASURE if dropped else BETTER if passed else UNCLEAR
+                verdict = confirm_verdict(passed, dropped)
                 print(
                     f"{name}: 차이 {gap.mean:+.3f}, 구간 {_span(gap)}, p {gap.p:.3g}, {verdict}"
                 )
