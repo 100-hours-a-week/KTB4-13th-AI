@@ -72,6 +72,21 @@ QA에서 뜻 없는 검색어(`zxqvjkwpqz`)에 관계없는 책이 나와 fail�
 
 - 키워드 0건인 있는 말은 후보를 넉넉히 쓴 뒤 평가 DB에서 키워드 결과가 0건인 것만 골랐습니다. 키워드 검색이 글자 조각으로 찾아서 오타 대부분("소년이 온다ㅏ", "불편한 편의졈")과 영어 문장은 키워드로도 걸려 뺐습니다. 책 표가 바뀌면 키워드에 걸리는 것이 생길 수 있습니다.
 - 소분류는 `group` 칸에 둡니다. 서술형의 `facet`과 섞이지 않게 하려는 것입니다.
+
+### 찾던 책(버전 4)
+
+오타·로마자·초성 20건 가운데 19건에 그 말로 찾던 책을 붙였습니다(`expect`, [#752](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/752)). 결과가 비었는지만 보면 엉뚱한 책 20권이 나와도 맞은 것으로 셉니다. 그래서 찾던 책이 위 N권(첫 화면이면 12권)에 들었는지도 셉니다.
+
+| 찾던 책 | 맞은 것으로 보는 책 | 사례 |
+| --- | --- | --- |
+| `titles` | 제목 사례와 같이, 띄어쓰기·문장부호를 빼고 제목이 같은 아무 판본 | 데미얀 → 데미안, ㅅㄴㅇ ㅇㄷ → 소년이 온다 |
+| `author` | 저자 칸에 그 이름이 통째로 든 책 | tolseutoi → 톨스토이 |
+| `series` | 제목에 그 시리즈 이름이 든 책 | haripota, 해리퍼터, ㅎㄹㅍㅌ → 해리 포터 |
+
+- 구어 10건은 맞는 책이 여럿이라 붙이지 않았습니다.
+- "원씽ㅇ"은 붙이지 않았습니다. 평가 책 표에 「원씽」이라는 제목의 책이 없고 「원씽 교실」 같은 책만 있습니다.
+- "룬의아이들 겨울의 적쟈"는 「겨울의 적자」라는 책이 없어서, 소개글로 보아 윈터러 판본인 「룬의 아이들」(26권)로 잡았습니다.
+- 제목은 부제까지 같아야 합니다. 「데미안 읽기」나 「어른 왕자가 어린 왕자에게」는 맞은 것으로 보지 않습니다.
 - 버전 2의 없는 말 다섯은 번호와 검색어를 그대로 뒀습니다.
 
 ## 서술형 검색
@@ -115,6 +130,7 @@ QA에서 뜻 없는 검색어(`zxqvjkwpqz`)에 관계없는 책이 나와 fail�
   - 라벨을 더해도 이상값이 바뀌지 않아, 이미 잰 코드의 숫자가 그대로입니다
 - **2점 책, 0점 책**: 위 10권 중 그 점수의 책 수(평균)
 - **점수 없는 책**: 라벨에 없는 책은 0점으로 계산하고 따로 셉니다. 검색 코드를 바꿔 처음 보는 책이 많이 나오면 그 책만 더 매깁니다
+- **nDCG′, Judged**: 라벨 없는 책을 0점으로 세면 라벨을 만들 때 쓴 설정이 유리하고, 새 책을 올리는 설정은 낮게 잽니다([#556](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/556) 「품질 지표와 라벨」). 그래서 라벨 없는 책을 목록에서 빼고 뒤의 책을 당겨 잰 nDCG′와, 본 권수 중 라벨이 있는 비율(Judged)을 같이 냅니다. 셋을 함께 봅니다(nDCG는 하한)
 
 ### 점수를 매기는 법
 
@@ -134,10 +150,41 @@ uv run python -m evals.search.label apply-review --by "누가 확인했는지, �
 
 ### 매긴 점수
 
-`labels.json`에 838권의 점수가 있습니다(2점 363 · 1점 322 · 0점 153). 검색어마다 main, V1(421a77c), `EF_SEARCH`를 400·200으로 낮춘 main의 위 20권을 합친 책입니다.
+`labels.json`에 1,417권의 점수가 있습니다(2점 536 · 1점 507 · 0점 374).
 
-- 매긴 것: Claude 세션(claude-opus-5-5), 2026-10-19. 먼저 검색어 5개(100권)를 매겨 사람이 본 뒤 기준을 고쳤고(점수 기준의 "여러 주제 중 하나", 활동책, 소개글 없는 책), 나머지는 고친 기준으로 매겼습니다
-- 사람 확인: 84권(10%)을 시드로 뽑아 PR 작성자가 보았고 고친 것은 0권(0%)입니다. 매긴 점수와 이유를 보면서 확인했습니다. 점수를 가리고 따로 매긴 것이 아니어서, 사람과 갈리는 비율은 이보다 클 수 있습니다
+| 묶음 | 권수 | 어디서 나온 책 | 매긴 날 |
+| --- | --- | --- | --- |
+| 처음 | 838 | 검색어마다 main, V1(421a77c), `EF_SEARCH`를 400·200으로 낮춘 main의 위 20권 | 2026-10-19 |
+| 나중 | 155 | 키워드·벡터 비중을 1:1·1:3으로 바꾼 main에서 새로 나온 책([#515](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/515)) | 2026-10-19 |
+| 나중 | 424 | 검색창 격자(걸러내는 선·후보 합계·비중 63칸)의 위 20권과 첫 화면 12권에서 새로 나온 책([#556](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/556)) | 2026-11-06 |
+
+- 매긴 것: 모두 Claude 세션(claude-opus-5-5)이 같은 점수 기준으로 매겼습니다. 처음 묶음은 먼저 검색어 5개(100권)를 매겨 사람이 본 뒤 기준을 고쳤고(점수 기준의 "여러 주제 중 하나", 활동책, 소개글 없는 책), 나머지는 고친 기준으로 매겼습니다. 나중 묶음은 어느 설정에서 나온 책인지 가리고 매겼습니다
+- 사람 확인: 처음 838권 가운데 84권(10%)을 시드로 뽑아 PR 작성자가 보았고 고친 것은 0권(0%)입니다. 매긴 점수와 이유를 보면서 확인했습니다. 점수를 가리고 따로 매긴 것이 아니어서, 사람과 갈리는 비율은 이보다 클 수 있습니다. 점수를 가리고 다시 매겨 맞춰 보는 일은 [#751](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/751)에서 합니다
+
+### 확인용 검색어
+
+`confirm.json`은 서술형 검색어 40건을 따로 둔 묶음입니다. 평가 묶음으로 값을 고른 뒤, 마지막 후보만 이 묶음으로 한 번 더 판정합니다(#556 판정 기준 4). 고르는 데 쓴 검색어로 다시 확인하면 그 검색어에 맞춘 값이 좋아 보이기 때문입니다.
+
+- 검색어: 챗봇 평가 질문(`evals/chat/cases.json`) 가운데 이 묶음의 서술형에 쓰지 않은 것을 검색창에 칠 말로 줄였습니다. 종류의 비율은 이 묶음의 서술형 40건과 같습니다
+- 점수: `confirm-labels.json`에 507권(2점 183 · 1점 153 · 0점 171). 2026-11-08 Claude 세션이 같은 기준으로, 어느 설정에서 나온 책인지 가리고 매겼습니다
+- 쓴 기록: 2026-11-08 #556의 걸러내는 선 0.65 판정에 한 번 썼습니다. 다시 쓸 때는 몇 번째인지 결과에 적습니다
+
+### 사람이 점수를 가리고 다시 매기기
+
+세션이 매긴 점수가 사람 점수와 맞는지 봅니다([#751](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/751)). 사람은 점수를 모르는 채 시트의 체크박스만 고르고, `regrade.py`가 세션 점수와 견줍니다.
+
+```
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.regrade sheet --picks picks.json --prefix b --sheet B.md --key B-key.json
+uv run python -m evals.search.regrade score --sheet A.md A-key.json 나중 --sheet B.md B-key.json --sheet C.md C-key.json
+```
+
+1. `sheet`: 고른 책 목록(`picks.json`, 사례·ISBN·묶음)으로 시트와 열쇠를 만듭니다. 어떤 책을 고를지는 표본마다 달라서 이 명령 밖에서 정합니다. 시트에는 점수도 묶음도 적지 않고, 열쇠는 채점이 끝날 때까지 열지 않습니다
+2. 사람이 책마다 체크박스 하나를 고릅니다
+3. `score`: 시트와 열쇠를 짝으로 받아 묶음(처음·나중·확인용)별 일치도를 내고, 묶음 크기로 가중해 합칩니다. 같은 책을 며칠 뒤 다시 매긴 시트는 묶음을 `다시`로 두면 처음 매긴 사람 점수와 견주고, 합친 값에는 넣지 않습니다
+
+- 일치도는 선형 가중 κ입니다. 두 점수가 우연보다 얼마나 더 맞는지를 보고, 1이면 모두 같습니다. 점수가 1 차이면 반만, 2 차이면 다 틀린 것으로 칩니다
+- 합친 κ가 0.6 이상이면 서술형 판정에 세션 점수를 계속 쓰고, 못 미치면 서술형 판정을 보류합니다. 0.6은 #556(2026-11-06)에 정한 값입니다
+- 같은 비율과 2점·0점으로 갈린 권수도 같이 냅니다. 한 점수에 몰린 묶음은 κ가 낮게 나오기 쉬워서입니다
 
 ## 돌리는 법
 
@@ -153,7 +200,8 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 - `--kinds`, `--ids`로 사례를 고릅니다. `--yes`가 없으면 부르지 않고 몇 건을 돌릴지만 알려 줍니다.
 - 검색은 DB에 쓰지 않습니다. 그래도 다른 책 표로 잰 숫자와 섞이지 않게 이름이 `_eval`로 끝나는 DB에만 돌립니다. 다른 DB에 돌리려면 `--any-db`를 붙입니다.
 - 묶음을 만든 책 표와 권수가 다른 DB에 돌리면 결과 위에 주의가 찍힙니다.
-- `--out`으로 사례마다의 결과(받은 책 번호 포함)를 파일로 남깁니다. `evals/search/results/` 아래에 두면 저장소에 섞이지 않습니다.
+- `--out`으로 사례마다의 결과(받은 책 번호 포함)를 파일로 남깁니다. `evals/search/results/` 아래에 두면 저장소에 섞이지 않습니다. 서술형은 ISBN도 남겨, 라벨을 더한 뒤 다시 돌리지 않고 다시 매길 수 있습니다.
+- `--bundle`, `--labels`로 다른 묶음과 라벨 파일을 줍니다. 확인용 검색어처럼 평가 묶음과 따로 둔 것을 잴 때 씁니다.
 
 ### 다른 커밋의 코드로 재기
 
@@ -165,6 +213,52 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 ```
 
 상수 하나만 바꿔 보는 실험도 같은 방법으로 합니다. worktree를 하나 더 꺼내 상수만 고치고 `--code`로 돌립니다. 결과 위의 코드 칸에 `(app 을 고친 채)`가 붙습니다.
+
+### 첫 화면으로 재기
+
+사용자가 실제로 보는 것은 인기순 첫 화면 12권입니다. 통과·탈락 판정은 이것으로 합니다([#556](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/556) 판정 기준). `--screen`이면 모든 사례를 인기순 위 12권으로 받고, 저자·서술형도 12권을 봅니다. 제목은 1등 안과 12등 안을 냅니다.
+
+```
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.run --yes --screen --out evals/search/results/main-screen.json
+```
+
+- 24권을 받고 채점은 위 12권만 합니다. 뒤의 12권은 nDCG′가 라벨 없는 책을 뺀 자리에 당겨 올 때만 씁니다
+- `--out` 파일에 정렬(`sort`)과 본 권수(`top`, `look`)가 남습니다. 판정은 이 값이 같은 파일끼리만 합니다
+- `--screen` 없이 잰 관련도순 숫자는 원리를 볼 때 씁니다
+
+### 고치기 전과 후를 판정하기
+
+검색을 고친 PR은 main과 PR 브랜치를 같은 DB에서 `--screen --out`으로 하나씩 재고, 두 파일을 판정에 넣습니다. 나온 판정표를 PR 본문의 "고정 Dataset 검증 결과" 칸에 붙입니다. DB와 LLM을 쓰지 않습니다.
+
+```
+git worktree add --detach ../main-code origin/main
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.run --yes --screen --code ../main-code --out evals/search/results/main-screen.json
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.run --yes --screen --out evals/search/results/pr-screen.json
+uv run python -m evals.search.verdict compare --base evals/search/results/main-screen.json --new evals/search/results/pr-screen.json
+```
+
+규칙은 V3 때 측정 전에 정한 것입니다([#556](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/556) 「미리 정하는 판정 기준」). 결과를 본 뒤에 바꾸지 않습니다.
+
+| 무엇 | 탈락 | 좋아짐 |
+| --- | --- | --- |
+| 제목 | 1등 맞힌 수가 2건 이상 줄어듦(잃은 수 − 얻은 수) | 보지 않음 |
+| 표기 변형 1등 | 잃은 쪽이 많고 McNemar 정확 검정 p < 0.05 | 짝 부트스트랩 95% 구간 아래 끝 > 0 |
+| 저자 | 짝 부트스트랩 95% 구간 아래 끝 < −0.02 | 보지 않음 |
+| 서술형 | 자동 탈락 없음. 구간과 바뀐 사례를 보고 사람이 정한다 | nDCG 차이의 95% 구간 아래 끝 > 0 |
+| 필터 | 조건을 어긴 책이 1권이라도 | 보지 않음 |
+
+- 하나라도 탈락이면 **탈락**입니다. 탈락이 없고 Judged가 어느 쪽이든 0.9 미만이면 **라벨 보충 뒤 판정**입니다. 위 "점수를 매기는 법"으로 새로 나온 책을 매긴 뒤 다시 판정합니다
+- 그다음 서술형이나 표기 변형이 좋아졌으면 **좋아짐**, 아니면 **판단 불가**입니다. 판단 불가는 "같다"가 아니라 "이 검색어 수로는 차이를 가릴 수 없다"입니다
+- 재지 못한 사례(200이 아니거나 줄여 답함)가 있으면 **다시 재기**입니다. 짝이 빠진 채로는 판정하지 않습니다
+- 묶음 판·정렬·본 권수·DB가 다른 파일끼리는 견주지 않습니다. 관련도순 파일끼리는 숫자만 내고 **원리 확인용**이라고 적습니다
+- 서술형은 파일에 적힌 숫자를 쓰지 않고, 남긴 ISBN으로 지금의 `labels.json`에 다시 매깁니다
+- 짝 부트스트랩은 사례를 중복을 허락해 1만 번 다시 뽑아 평균 차이의 95% 구간을 내는 계산입니다(`evals/stats.py`, 시드 556)
+
+확인용 검색어로 마지막 후보 여럿을 볼 때는 `confirm`을 씁니다. 후보마다 서술형 nDCG를 견주고, 여럿 중 하나쯤 우연히 넘는 일을 막으려고 Holm 보정을 겁니다.
+
+```
+uv run python -m evals.search.verdict --labels evals/search/confirm-labels.json confirm --base base-confirm.json --new a-confirm.json --new b-confirm.json
+```
 
 ## 결과 읽는 법
 
@@ -178,7 +272,7 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 | 조건을 어긴 책 | 필터 검색의 결과 중 조건을 어긴 책 수(어긴 사례 수). 0이어야 한다 |
 | 돌아온 권수 | 사례마다 돌아온 권수의 평균 |
 | 결과가 빈 사례 | 없는 말과 키워드 0건인 있는 말에서, 한 권도 나오지 않은 사례 수 |
-| 위 10권 nDCG, 2점 책, 0점 책, 점수 없는 책 | 서술형 검색의 숫자. 위 "서술형 검색"의 "숫자"에 있다 |
+| 위 10권 nDCG, nDCG′, Judged, 2점 책, 0점 책, 점수 없는 책 | 서술형 검색의 숫자. 위 "서술형 검색"의 "숫자"에 있다 |
 | 시간 | 검색 한 번에 걸린 시간의 가운데값. PC에서 잰 것이라 서버와 다르고, 종류끼리 견주는 데만 쓴다 |
 
 - 200이 아니거나 줄여 답한(`X-Degraded`, 벡터 검색이 2초를 넘겨 키워드만으로 답한 경우 등) 사례는 평균에서 빼고 표 아래에 따로 셉니다.
@@ -253,7 +347,14 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 
 ## 파일
 
-`cases.json` 하나입니다. 사례 하나가 한 줄입니다.
+| 파일 | 무엇 |
+| --- | --- |
+| `cases.json` | 평가 묶음. 칸은 아래 표 |
+| `labels.json` | 평가 묶음 서술형의 점수. 검색어 → ISBN → 0·1·2 |
+| `confirm.json` | 확인용 서술형 검색어 40건. 칸은 `cases.json`과 같다 |
+| `confirm-labels.json` | 확인용 검색어의 점수. 모양은 `labels.json`과 같다 |
+
+`cases.json`은 사례 하나가 한 줄입니다.
 
 | 칸 | 뜻 |
 | --- | --- |
@@ -269,6 +370,8 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 | `cases[].facet`, `source` | 서술형의 소분류와 검색어의 출처 |
 | `expect.titles` | 이 제목과 같은 책이 나오면 맞다 |
 | `expect.author` | 저자 칸에 이 이름이 든 책을 센다 |
+| `expect.series` | 제목에 이 시리즈 이름이 든 책이 나오면 맞다(키워드 0건인 말의 찾던 책) |
+| `cases[].group` | 없는 말과 키워드 0건인 말의 소분류 |
 
 ## 한계
 
@@ -278,4 +381,5 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 ## 묶음을 고칠 때
 
 - 사례를 더하거나 고치면 `version`을 올립니다. 버전이 다른 결과는 견주지 않습니다.
+- 필터·없는 말·키워드 0건인 말·서술형은 `build.py`의 목록이 만듭니다. 이 사례를 고칠 때는 `build.py`를 고치고 그 줄을 `cases.json`에 옮깁니다. 둘이 다르면 시험이 멈춥니다.
 - 형식은 `tests/test_search_eval_cases.py`가 검사합니다. DB 없이 돕니다.
