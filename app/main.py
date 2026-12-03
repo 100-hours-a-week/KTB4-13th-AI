@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -117,6 +118,7 @@ async def _request_id_middleware(request: Request, call_next):
     """
     request_id = request_log.incoming_request_id(request.headers.get("X-Request-Id"))
     token = request_log.set_request_id(request_id)
+    started = time.monotonic()
     try:
         response = await call_next(request)
     except Exception:
@@ -125,6 +127,8 @@ async def _request_id_middleware(request: Request, call_next):
     finally:
         request_log.reset_request_id(token)
     response.headers["X-Request-Id"] = request_id
+    # 요청마다 한 줄(경로 틀·상태·시간)을 남긴다(#755)
+    request_log.track(request, response, started, request_id)
     return response
 
 
