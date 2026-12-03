@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # 레벨은 WARNING) INFO 로그가 하나도 안 나갔다(#202). 요청 처리 전에 한 번만
 # 걸면 된다 — 각 모듈의 logging.getLogger(__name__)는 핸들러를 안 갖고 루트로
 # 전파만 하므로, import 순서와 무관하게 여기 건 핸들러를 그대로 물려받는다.
-request_log.configure(get_settings().log_level)
+request_log.configure(get_settings().log_level, get_settings().release_sha)
 
 
 @asynccontextmanager
