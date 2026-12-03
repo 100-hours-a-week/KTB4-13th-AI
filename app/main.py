@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 # 레벨은 WARNING) INFO 로그가 하나도 안 나갔다(#202). 요청 처리 전에 한 번만
 # 걸면 된다 — 각 모듈의 logging.getLogger(__name__)는 핸들러를 안 갖고 루트로
 # 전파만 하므로, import 순서와 무관하게 여기 건 핸들러를 그대로 물려받는다.
-request_log.configure(get_settings().log_level)
+request_log.configure(get_settings().log_level, get_settings().release_sha)
 
 
 @asynccontextmanager
@@ -117,6 +118,7 @@ async def _request_id_middleware(request: Request, call_next):
     """
     request_id = request_log.incoming_request_id(request.headers.get("X-Request-Id"))
     token = request_log.set_request_id(request_id)
+    started = time.monotonic()
     try:
         response = await call_next(request)
     except Exception:
@@ -125,6 +127,8 @@ async def _request_id_middleware(request: Request, call_next):
     finally:
         request_log.reset_request_id(token)
     response.headers["X-Request-Id"] = request_id
+    # 요청마다 한 줄(경로 틀·상태·시간)을 남긴다(#755)
+    request_log.track(request, response, started, request_id)
     return response
 
 

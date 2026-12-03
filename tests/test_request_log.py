@@ -1,7 +1,10 @@
 """app/core/request_log.py 단위 테스트 — request_id 전파와 JSON 로그 포맷(#202)."""
 
+import io
 import json
 import logging
+
+import pytest
 
 from app.core import request_log
 
@@ -66,14 +69,162 @@ def test_JsonFormatter는_현재_request_id를_같이_싣는다() -> None:
     assert payload["request_id"] == "req-xyz"
 
 
+def _record(msg: str = "처리 완료", **attrs: object) -> logging.LogRecord:
+    record = logging.LogRecord(
+        name="app.gateway.llm",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg=msg,
+        args=(),
+        exc_info=None,
+    )
+    record.__dict__.update(attrs)
+    return record
+
+
+def test_모든_줄에_서비스_이름과_배포_커밋을_싣는다() -> None:
+    payload = json.loads(request_log._JsonFormatter("a1b2c3d").format(_record()))
+
+    assert payload["service.name"] == "bookjeok-ai"
+    assert payload["service.version"] == "a1b2c3d"
+
+
+# ---------------------------------------------------------------------------
+# 따로 싣는 칸은 정해 둔 이름과 꼴만 나간다(#755)
+# ---------------------------------------------------------------------------
+
+
+def _format(values: dict[str, object]) -> dict:
+    record = _record(**request_log.fields(values))
+    return json.loads(request_log._JsonFormatter().format(record))
+
+
+def test_칸을_안_주면_줄_모양은_전과_같다() -> None:
+    payload = json.loads(request_log._JsonFormatter().format(_record()))
+
+    assert set(payload) == {
+        "time",
+        "level",
+        "logger",
+        "message",
+        "request_id",
+        "service.name",
+        "service.version",
+    }
+
+
+def test_정해_둔_칸은_그대로_싣는다() -> None:
+    payload = _format(
+        {
+            "event.name": "llm.call",
+            "gen_ai.request.model": "openai/gpt-4o-mini",
+            "gen_ai.usage.input_tokens": 1520,
+            "gen_ai.usage.cache_read.input_tokens": 1408,
+            "bookjeok.llm.self_hosted": False,
+            "bookjeok.llm.cost": 0.000243,
+            "gen_ai.response.finish_reasons": ("stop",),
+            "http.route": "/books/{isbn}",
+        }
+    )
+
+    assert payload["event.name"] == "llm.call"
+    assert payload["gen_ai.request.model"] == "openai/gpt-4o-mini"
+    assert payload["gen_ai.usage.input_tokens"] == 1520
+    assert payload["gen_ai.usage.cache_read.input_tokens"] == 1408
+    assert payload["bookjeok.llm.self_hosted"] is False
+    assert payload["bookjeok.llm.cost"] == 0.000243
+    assert payload["gen_ai.response.finish_reasons"] == ["stop"]
+    assert payload["http.route"] == "/books/{isbn}"
+    assert "bookjeok.dropped_fields" not in payload
+
+
+def test_목록에_없는_이름은_싣지_않고_버린_수만_남긴다() -> None:
+    payload = _format({"prompt": "안녕", "user_id": 123, "event.name": "llm.call"})
+
+    assert "prompt" not in payload
+    assert "user_id" not in payload
+    assert payload["event.name"] == "llm.call"
+    assert payload["bookjeok.dropped_fields"] == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("gen_ai.request.model", "이 책 말고 다른 거"),  # 한글
+        ("gen_ai.request.model", "find me a book"),  # 띄어쓰기
+        ("gen_ai.request.model", "a" * 121),  # 너무 김
+        ("gen_ai.request.model", ""),
+        ("gen_ai.request.model", 3),
+        ("gen_ai.usage.input_tokens", True),  # 참거짓은 수가 아니다
+        ("gen_ai.usage.input_tokens", -1),
+        ("gen_ai.usage.input_tokens", "10"),
+        ("gen_ai.usage.input_tokens", 1.5),
+        ("bookjeok.llm.cost", float("nan")),
+        ("bookjeok.llm.cost", float("inf")),
+        ("bookjeok.llm.self_hosted", 1),
+        ("gen_ai.response.finish_reasons", "stop"),  # 목록이어야 한다
+        ("gen_ai.response.finish_reasons", ["stop", "그만해"]),
+        ("gen_ai.response.finish_reasons", ["stop"] * 9),
+    ],
+)
+def test_꼴이_다른_값은_싣지_않는다(name: str, value: object) -> None:
+    payload = _format({name: value})
+
+    assert name not in payload
+    assert payload["bookjeok.dropped_fields"] == 1
+
+
+def test_원문이_칸에_섞여도_줄_어디에도_남지_않는다() -> None:
+    marker = "표식7f3a 사용자가 한 말"
+    record = _record(
+        **request_log.fields(
+            {name: marker for name in request_log.FIELDS} | {"원문": marker}
+        )
+    )
+
+    line = request_log._JsonFormatter().format(record)
+
+    assert "표식7f3a" not in line
+    assert json.loads(line)["bookjeok.dropped_fields"] == len(request_log.FIELDS) + 1
+
+
+def test_값이_None_인_칸은_없는_칸으로_본다() -> None:
+    payload = _format({"bookjeok.llm.cost": None, "event.name": "llm.call"})
+
+    assert "bookjeok.llm.cost" not in payload
+    assert "bookjeok.dropped_fields" not in payload
+
+
+def test_logger_의_extra_로_넘긴_칸이_줄에_실린다() -> None:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(request_log._JsonFormatter())
+    logger = logging.getLogger("tests.request_log.fields")
+    logger.addHandler(handler)
+    logger.propagate = False
+    try:
+        logger.warning(
+            "LLM 호출",
+            extra=request_log.fields({"gen_ai.usage.output_tokens": 42}),
+        )
+    finally:
+        logger.removeHandler(handler)
+
+    payload = json.loads(stream.getvalue())
+    assert payload["message"] == "LLM 호출"
+    assert payload["gen_ai.usage.output_tokens"] == 42
+
+
 def test_configure는_루트_로거_레벨을_LOG_LEVEL로_맞춘다() -> None:
     root = logging.getLogger()
     original_level, original_handlers = root.level, root.handlers
     try:
-        request_log.configure("WARNING")
+        request_log.configure("WARNING", "a1b2c3d")
         assert root.level == logging.WARNING
         assert len(root.handlers) == 1
         assert isinstance(root.handlers[0].formatter, request_log._JsonFormatter)
+        assert root.handlers[0].formatter.version == "a1b2c3d"
     finally:
         root.setLevel(original_level)
         root.handlers = original_handlers
