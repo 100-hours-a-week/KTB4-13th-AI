@@ -111,7 +111,41 @@ def test_필터는_조건을_어긴_책이_1권이라도_나오면_탈락이다(
     assert verdict.compare(base, new).verdict == verdict.FAIL
 
 
-def test_서술형은_자동으로_탈락시키지_않고_좋아지면_후보다() -> None:
+def test_서술형은_751_결과로_판정에_쓰지_않고_숫자만_낸다() -> None:
+    base = _run([_described(i, 0.5) for i in range(40)], "base")
+    rose = _run([_described(i, 0.6 + 0.001 * i) for i in range(40)])
+    result = verdict.compare(base, rose)
+    # 좋아져도 좋아짐이 아니다. 숫자는 그대로 낸다
+    assert result.verdict == verdict.UNCLEAR
+    assert _line(result, "서술형 nDCG").verdict == verdict.NOT_USED
+    assert _line(result, "서술형 nDCG").new > 0.6
+
+    fell = _run([_described(i, 0.3 + 0.001 * i) for i in range(40)])
+    detail = _line(verdict.compare(base, fell), "서술형 nDCG").detail
+    assert "확실히 내려감" in detail and "사람이 정한다" not in detail
+
+    # 라벨이 모자라도 멈추지 않는다. 서술형을 판정에 쓰지 않으니 라벨도 판정에 쓰지 않는다
+    thin = verdict.compare(
+        base, _run([_described(i, 0.7, judged=0.8) for i in range(40)])
+    )
+    assert thin.verdict == verdict.UNCLEAR
+    assert _line(thin, "Judged").verdict == verdict.NOT_USED
+
+
+def test_서술형을_판정에_쓰지_않으면_확인용도_숫자만_낸다(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert verdict.confirm_verdict(True, []) == verdict.NOT_USED
+    assert verdict.confirm_verdict(True, ["descriptive-1"]) == verdict.REMEASURE
+    monkeypatch.setattr(verdict, "DESCRIPTIVE_JUDGED", True)
+    assert verdict.confirm_verdict(True, []) == verdict.BETTER
+    assert verdict.confirm_verdict(False, []) == verdict.UNCLEAR
+
+
+def test_서술형을_판정에_쓰면_자동_탈락_없이_좋아지면_후보다(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(verdict, "DESCRIPTIVE_JUDGED", True)
     base = _run([_described(i, 0.5) for i in range(40)], "base")
     rose = _run([_described(i, 0.6 + 0.001 * i) for i in range(40)])
     fell = _run([_described(i, 0.3 + 0.001 * i) for i in range(40)])
@@ -121,7 +155,10 @@ def test_서술형은_자동으로_탈락시키지_않고_좋아지면_후보다
     assert "확실히 내려감" in _line(result, "서술형 nDCG").detail
 
 
-def test_Judged_가_모자라면_라벨을_보충한_뒤_판정하되_탈락은_먼저다() -> None:
+def test_서술형을_판정에_쓰면_Judged_가_모자랄_때_라벨을_보충한_뒤_판정하되_탈락은_먼저다(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(verdict, "DESCRIPTIVE_JUDGED", True)
     base = _run([_described(i, 0.5) for i in range(40)], "base")
     thin = _run([_described(i, 0.7, judged=0.8) for i in range(40)])
     assert verdict.compare(base, thin).verdict == verdict.NEEDS_LABELS
@@ -255,8 +292,9 @@ def test_실행기가_남긴_첫_화면_파일_둘을_그대로_판정한다(
     assert verdict.main(["compare", *pair]) == 0
     printed = capsys.readouterr().out
     assert "| 제목 1건 1등 | 1 | 1 | 잃음 0 · 얻음 0 | 통과 |" in printed
-    # 두 책 모두 라벨이 없어 Judged 가 0 이다. 탈락이 없으니 라벨을 보충한 뒤 판정한다
-    assert "판정: **라벨 보충 뒤 판정**" in printed
+    # 두 책 모두 라벨이 없어 Judged 가 0 이지만, 서술형을 판정에 쓰지 않으니(#751) 멈추지 않는다
+    assert "| Judged | 0 | 0 | 문턱 0.9 | 판정에 안 씀(#751) |" in printed
+    assert "판정: **판단 불가**" in printed
 
 
 def test_관련도순_파일과_첫_화면_파일은_견주지_않는다(tmp_path: Path, capsys) -> None:
