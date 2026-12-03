@@ -150,10 +150,41 @@ uv run python -m evals.search.label apply-review --by "누가 확인했는지, �
 
 ### 매긴 점수
 
-`labels.json`에 838권의 점수가 있습니다(2점 363 · 1점 322 · 0점 153). 검색어마다 main, V1(421a77c), `EF_SEARCH`를 400·200으로 낮춘 main의 위 20권을 합친 책입니다.
+`labels.json`에 1,417권의 점수가 있습니다(2점 536 · 1점 507 · 0점 374).
 
-- 매긴 것: Claude 세션(claude-opus-5-5), 2026-10-19. 먼저 검색어 5개(100권)를 매겨 사람이 본 뒤 기준을 고쳤고(점수 기준의 "여러 주제 중 하나", 활동책, 소개글 없는 책), 나머지는 고친 기준으로 매겼습니다
-- 사람 확인: 84권(10%)을 시드로 뽑아 PR 작성자가 보았고 고친 것은 0권(0%)입니다. 매긴 점수와 이유를 보면서 확인했습니다. 점수를 가리고 따로 매긴 것이 아니어서, 사람과 갈리는 비율은 이보다 클 수 있습니다
+| 묶음 | 권수 | 어디서 나온 책 | 매긴 날 |
+| --- | --- | --- | --- |
+| 처음 | 838 | 검색어마다 main, V1(421a77c), `EF_SEARCH`를 400·200으로 낮춘 main의 위 20권 | 2026-10-19 |
+| 나중 | 155 | 키워드·벡터 비중을 1:1·1:3으로 바꾼 main에서 새로 나온 책([#515](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/515)) | 2026-10-19 |
+| 나중 | 424 | 검색창 격자(걸러내는 선·후보 합계·비중 63칸)의 위 20권과 첫 화면 12권에서 새로 나온 책([#556](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/556)) | 2026-11-06 |
+
+- 매긴 것: 모두 Claude 세션(claude-opus-5-5)이 같은 점수 기준으로 매겼습니다. 처음 묶음은 먼저 검색어 5개(100권)를 매겨 사람이 본 뒤 기준을 고쳤고(점수 기준의 "여러 주제 중 하나", 활동책, 소개글 없는 책), 나머지는 고친 기준으로 매겼습니다. 나중 묶음은 어느 설정에서 나온 책인지 가리고 매겼습니다
+- 사람 확인: 처음 838권 가운데 84권(10%)을 시드로 뽑아 PR 작성자가 보았고 고친 것은 0권(0%)입니다. 매긴 점수와 이유를 보면서 확인했습니다. 점수를 가리고 따로 매긴 것이 아니어서, 사람과 갈리는 비율은 이보다 클 수 있습니다. 점수를 가리고 다시 매겨 맞춰 보는 일은 [#751](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/751)에서 합니다
+
+### 확인용 검색어
+
+`confirm.json`은 서술형 검색어 40건을 따로 둔 묶음입니다. 평가 묶음으로 값을 고른 뒤, 마지막 후보만 이 묶음으로 한 번 더 판정합니다(#556 판정 기준 4). 고르는 데 쓴 검색어로 다시 확인하면 그 검색어에 맞춘 값이 좋아 보이기 때문입니다.
+
+- 검색어: 챗봇 평가 질문(`evals/chat/cases.json`) 가운데 이 묶음의 서술형에 쓰지 않은 것을 검색창에 칠 말로 줄였습니다. 종류의 비율은 이 묶음의 서술형 40건과 같습니다
+- 점수: `confirm-labels.json`에 507권(2점 183 · 1점 153 · 0점 171). 2026-11-08 Claude 세션이 같은 기준으로, 어느 설정에서 나온 책인지 가리고 매겼습니다
+- 쓴 기록: 2026-11-08 #556의 걸러내는 선 0.65 판정에 한 번 썼습니다. 다시 쓸 때는 몇 번째인지 결과에 적습니다
+
+### 사람이 점수를 가리고 다시 매기기
+
+세션이 매긴 점수가 사람 점수와 맞는지 봅니다([#751](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/751)). 사람은 점수를 모르는 채 시트의 체크박스만 고르고, `regrade.py`가 세션 점수와 견줍니다.
+
+```
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.regrade sheet --picks picks.json --prefix b --sheet B.md --key B-key.json
+uv run python -m evals.search.regrade score --sheet A.md A-key.json 나중 --sheet B.md B-key.json --sheet C.md C-key.json
+```
+
+1. `sheet`: 고른 책 목록(`picks.json`, 사례·ISBN·묶음)으로 시트와 열쇠를 만듭니다. 어떤 책을 고를지는 표본마다 달라서 이 명령 밖에서 정합니다. 시트에는 점수도 묶음도 적지 않고, 열쇠는 채점이 끝날 때까지 열지 않습니다
+2. 사람이 책마다 체크박스 하나를 고릅니다
+3. `score`: 시트와 열쇠를 짝으로 받아 묶음(처음·나중·확인용)별 일치도를 내고, 묶음 크기로 가중해 합칩니다. 같은 책을 며칠 뒤 다시 매긴 시트는 묶음을 `다시`로 두면 처음 매긴 사람 점수와 견주고, 합친 값에는 넣지 않습니다
+
+- 일치도는 선형 가중 κ입니다. 두 점수가 우연보다 얼마나 더 맞는지를 보고, 1이면 모두 같습니다. 점수가 1 차이면 반만, 2 차이면 다 틀린 것으로 칩니다
+- 합친 κ가 0.6 이상이면 서술형 판정에 세션 점수를 계속 쓰고, 못 미치면 서술형 판정을 보류합니다. 0.6은 #556(2026-11-06)에 정한 값입니다
+- 같은 비율과 2점·0점으로 갈린 권수도 같이 냅니다. 한 점수에 몰린 묶음은 κ가 낮게 나오기 쉬워서입니다
 
 ## 돌리는 법
 
@@ -194,6 +225,45 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 - 24권을 받고 채점은 위 12권만 합니다. 뒤의 12권은 nDCG′가 라벨 없는 책을 뺀 자리에 당겨 올 때만 씁니다
 - `--out` 파일에 정렬(`sort`)과 본 권수(`top`, `look`)가 남습니다. 판정은 이 값이 같은 파일끼리만 합니다
 - `--screen` 없이 잰 관련도순 숫자는 원리를 볼 때 씁니다
+
+### 고치기 전과 후를 판정하기
+
+검색을 고친 PR은 main과 PR 브랜치를 같은 DB에서 `--screen --out`으로 하나씩 재고, 두 파일을 판정에 넣습니다. 나온 판정표를 PR 본문의 "고정 Dataset 검증 결과" 칸에 붙입니다. DB와 LLM을 쓰지 않습니다.
+
+```
+git worktree add --detach ../main-code origin/main
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.run --yes --screen --code ../main-code --out evals/search/results/main-screen.json
+DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.search.run --yes --screen --out evals/search/results/pr-screen.json
+uv run python -m evals.search.verdict compare --base evals/search/results/main-screen.json --new evals/search/results/pr-screen.json
+```
+
+규칙은 V3 때 측정 전에 정한 것입니다([#556](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/556) 「미리 정하는 판정 기준」). 결과를 본 뒤에 바꾸지 않습니다.
+
+| 무엇 | 탈락 | 좋아짐 |
+| --- | --- | --- |
+| 제목 | 1등 맞힌 수가 2건 이상 줄어듦(잃은 수 − 얻은 수) | 보지 않음 |
+| 표기 변형 1등 | 잃은 쪽이 많고 McNemar 정확 검정 p < 0.05 | 짝 부트스트랩 95% 구간 아래 끝 > 0 |
+| 저자 | 짝 부트스트랩 95% 구간 아래 끝 < −0.02 | 보지 않음 |
+| 서술형(지금은 판정에 안 씀, 아래) | 자동 탈락 없음. 구간과 바뀐 사례를 보고 사람이 정한다 | nDCG 차이의 95% 구간 아래 끝 > 0 |
+| 필터 | 조건을 어긴 책이 1권이라도 | 보지 않음 |
+
+- 하나라도 탈락이면 **탈락**입니다. 탈락이 없고 Judged가 어느 쪽이든 0.9 미만이면 **라벨 보충 뒤 판정**입니다. 위 "점수를 매기는 법"으로 새로 나온 책을 매긴 뒤 다시 판정합니다
+- 그다음 서술형이나 표기 변형이 좋아졌으면 **좋아짐**, 아니면 **판단 불가**입니다. 판단 불가는 "같다"가 아니라 "이 검색어 수로는 차이를 가릴 수 없다"입니다
+- 재지 못한 사례(200이 아니거나 줄여 답함)가 있으면 **다시 재기**입니다. 짝이 빠진 채로는 판정하지 않습니다
+- 묶음 판·정렬·본 권수·DB가 다른 파일끼리는 견주지 않습니다. 관련도순 파일끼리는 숫자만 내고 **원리 확인용**이라고 적습니다
+- 서술형은 파일에 적힌 숫자를 쓰지 않고, 남긴 ISBN으로 지금의 `labels.json`에 다시 매깁니다
+- 짝 부트스트랩은 사례를 중복을 허락해 1만 번 다시 뽑아 평균 차이의 95% 구간을 내는 계산입니다(`evals/stats.py`, 시드 556)
+
+**서술형은 지금 판정에 쓰지 않습니다.** 세션이 매긴 서술형 점수를 사람이 점수를 가린 채 200권 다시 매겨 견줬더니([#751](https://github.com/100-hours-a-week/KTB4-13th-AI/issues/751), 2026-11-30), 일치도(선형 가중 κ)가 0.357로 측정 전에 정한 문턱 0.6에 못 미쳤습니다. 그래서 정해 둔 대로 서술형 nDCG와 Judged는 숫자만 내고, 판정표에는 "판정에 안 씀(#751)"으로 적습니다. 판정은 제목·표기 변형·저자·필터로 내고, 좋아짐은 표기 변형으로만 나옵니다.
+
+- 갈림이 거의 한쪽이었습니다. 세션이 2점을 준 책은 사람도 모두 2점이었고, 점수가 갈린 89권 중 88권은 사람이 더 높게 줬습니다
+- 다시 쓰려면 점수 기준(위 "점수를 매기는 법")을 고치고 사람과 다시 맞춰 봅니다. 0.6을 넘으면 `verdict.py`의 `DESCRIPTIVE_JUDGED`를 켭니다
+
+확인용 검색어로 마지막 후보 여럿을 볼 때는 `confirm`을 씁니다. 후보마다 서술형 nDCG를 견주고, 여럿 중 하나쯤 우연히 넘는 일을 막으려고 Holm 보정을 겁니다. 서술형을 판정에 쓰지 않는 동안에는 숫자만 내고 "판정에 안 씀(#751)"으로 적습니다.
+
+```
+uv run python -m evals.search.verdict --labels evals/search/confirm-labels.json confirm --base base-confirm.json --new a-confirm.json --new b-confirm.json
+```
 
 ## 결과 읽는 법
 
@@ -310,7 +380,14 @@ DATABASE_URL=postgresql://localhost/bookjeok_ai_eval uv run python -m evals.sear
 
 ## 파일
 
-`cases.json` 하나입니다. 사례 하나가 한 줄입니다.
+| 파일 | 무엇 |
+| --- | --- |
+| `cases.json` | 평가 묶음. 칸은 아래 표 |
+| `labels.json` | 평가 묶음 서술형의 점수. 검색어 → ISBN → 0·1·2 |
+| `confirm.json` | 확인용 서술형 검색어 40건. 칸은 `cases.json`과 같다 |
+| `confirm-labels.json` | 확인용 검색어의 점수. 모양은 `labels.json`과 같다 |
+
+`cases.json`은 사례 하나가 한 줄입니다.
 
 | 칸 | 뜻 |
 | --- | --- |

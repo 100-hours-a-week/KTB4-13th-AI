@@ -1,6 +1,6 @@
 """④⑥ 평가 묶음의 채점(#392). 사용자 한 명의 홈 추천 위 N권에서 관심사별로 맞는 책을 센다.
 
-통과·실패는 매기지 않고 숫자만 낸다. 몇 권이면 통과인지는 지금 구조의 기준선을 본 뒤에 정한다(#390).
+여기서는 숫자만 낸다. 고치기 전후의 결과 둘을 견주어 통과·탈락을 내는 것은 verdict.py 다(#753).
 
 책이 관심사에 맞는지는 묶음의 `interests` 가 정한 기준으로 가른다. 맞다, 아니다, 알 수 없다의 셋이다.
 알 수 없는 책(세부 분류 번호가 없는 책 등)을 아닌 책에 넣으면 숫자가 부풀려지므로 따로 센다.
@@ -42,6 +42,9 @@ class Response:
     degraded: str | None  # 기능을 줄여 답했으면 그 이름(X-Degraded)
     isbns: tuple[str, ...]  # 위 N권, 받은 순서대로
     seconds: float  # 홈 추천 한 번에 걸린 시간
+    # 프로필 계산이 시간 예산(3초)을 넘겨 그 분류의 인기 책으로 대신 채운 관심사(#451). 이 관심사의 책은
+    # 추천 순서가 아니라 대신한 책이다
+    substituted: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,7 @@ class Score:
     seconds: float
     isbns: tuple[str, ...]
     titles: tuple[str, ...]
+    substituted: tuple[str, ...] = ()  # 시간 예산을 넘겨 대신 채운 관심사
 
 
 def matches(interest: Mapping[str, Any], book: Book) -> bool | None:
@@ -224,6 +228,7 @@ def score(
         seconds=response.seconds,
         isbns=tuple(isbns),
         titles=tuple(shelf[isbn].title if isbn in shelf else "" for isbn in isbns),
+        substituted=response.substituted,
     )
 
 
@@ -243,6 +248,7 @@ def _common(scores: Sequence[Score]) -> dict[str, Any]:
         "low_users": sum(s.least <= 2 for s in with_show),
         "none_mean": _mean([s.none for s in with_show]),
         "unsure_mean": _mean([s.unsure for s in with_show]),
+        "substituted_users": sum(bool(s.substituted) for s in scores),
     }
 
 
